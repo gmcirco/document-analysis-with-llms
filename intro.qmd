@@ -6,23 +6,23 @@ This book is designed with realistic production workflows in mind. What that mea
 
 ## My Philosophy
 
-Most of my work falls into a more "un-sexy" region of AI: document processing. In my job I have worked on several
+Most of my work falls into a more "un-sexy" region of AI: document processing. In my job I have worked and led several large-scale document processing workflows. In my field, our company often receives hundreds of thousands of scanned documents from many disparate sources every week. These documents can be scans from users, or official documents from law offices or healthcare providers. One of the challenges of document processing is the sheer variety of document types that come in. My job has always been to provide reliable, consistent workflows that handle edge-cases and are easy to understand and debug.
 
-My goal of this book is to give you my unvarnished opinion and experience on applying LLMs to document processing. At the time of writing this book AI boosterism is especially high, and it seems almost daily that a new tool emerges to solve problems. In my experience actually applying LLMs to non-trivial workflows is actually incredibly difficult, and requires a great degree of planning and architecting to pull off. It's easy to brag about your cool tool, but its much harder to embed it in a legacy business process, or on a job where mistakes will cost the company actual money.
+My goal with this book is to give you my unvarnished opinion and experience on applying LLMs to document processing. At the time of writing this book the level of AI boosterism is especially high, and it seems almost daily that a new tool emerges to solve problems. While these tools are absolutely changing the landscape of work, in my experience applying them to non-trivial workflows is actually incredibly difficult. Indeed, the level of planning and architecting to pull off a job can greatly outweigh the actual "hands-on" coding work. It's easy to brag about your cool tool, but its much harder to embed in a legacy business process, or on a job where mistakes will cost the company money.
 
-I've tried to keep the examples as simple and library-agnostic as possible. I've kept most of the code limited to libraries for helping with image processing. I don't use frameworks like langchain because, in my experience, they tend to introduce overhead to the code and obscure base-level functionality with the LLM service. I find it much easier to write at a "lower" level and if there ia a good reason, transition the workflow to a more complex one.
+I've tried to keep the examples as simple and library-agnostic as possible. I've kept most of the code limited to libraries for helping with image processing and interacting with some LLM APIs (here: `OpenAI`). I typically do not use frameworks like langchain because I find they tend to introduce unnecessary overhead to the code and obscure base-level functionality with the LLM service. I find it much easier to write at a "lower" level and if there is a good reason, transition the workflow to a more complex one. Starting at a lower level automatically gives you the flexibility to expand complexity if you wish. I feel that while many of the problems that LLMs are expected to tackle can be difficult, there is no reason that the code that scaffolds the job should be complicated. I'd argue, in fact, it should be the opposite.
 
-You don't necessarily have to agree with me, or with my approaches. Nothing in this book would stop you from using it in a Pydantic AI, or langchain, or some complicated agentic workstream. Think of the examples here as building blocks for your work.
+Finally, you don't necessarily have to agree with me, or with my approaches. In contract to some of my colleagues I may appear to be a bit of a Luddite. I have found AI and LLMs to be very useful for some tasks, but I don't find them to be a "magic bullet" of sorts. Therefore, I've kept the examples here quite down-to-earth, so to speak. I'd like to emphasize that nothing in this book would stop you from building more complex workstreams on top of them. If you are a fan of other tools like Pydantic AI (I actually do find this one somewhat useful) or langchain, or whatever, please feel free to use them. Consider this book and the examples building blocks for your own work.
 
 ### AI Disclosure
 
 It is my policy to be transparent about which elements of this book are built with AI assistance and which are not. Specifically:
 
 -   Every single word written in this book is my own, and is *not* AI generated.
--   All code is built with AI-assistance, with my own oversight[^1].
+-   All code is built with AI-assistance, with my own oversight[^intro-1].
 -   AI is used to proofread the book and flag issues for me to manually review and fix.
 
-[^1]: To be more specific, my process typically involves me manually writing stubs for functions with minimal functionality. I then use Codex in plan mode to refine the original functions into a cleaner, more integrated set. I do not let AI create functionality that I have not planned myself.
+[^intro-1]: To be more specific, my process typically involves me manually writing stubs for functions with minimal functionality. I then use Codex in plan mode to refine the original functions into a cleaner, more integrated set. I do not let AI create functionality that I have not planned myself.
 
 Hadley Wickham (of R `tidyverse` fame) has a good, thoughtful post on [what is slop](https://substack.hadley.nz/p/what-is-slop?publication_id=1819765&post_id=221787545&isFreemail=true&r=2lkd4j&triedRedirect=true). While it is absolutely true that you could have Claude generate an entire book for you about document analysis, it would contain zero effort, zero thought, and zero experience rooted in the real world:
 
@@ -30,11 +30,17 @@ Hadley Wickham (of R `tidyverse` fame) has a good, thoughtful post on [what is s
 
 ## Required Tools for the Book
 
-To assist with
+Each chapter will contain code snippets that pull functions from the source. You can can access these directly from the [github page](https://github.com/gmcirco/document-analysis-with-llms). In addition, the examples from each chapter are repeated in the [notebooks](https://github.com/gmcirco/document-analysis-with-llms/tree/main/notebooks) section if you are more comfortable working an in interactive environment. For environment management I would strongly suggest using [uv](https://docs.astral.sh/uv/). You can simply run the following in your terminal to install the correct version of python and the necessary dependencies:
+
+```{bash}
+uv sync --locked
+```
+
+For the LLMs I use [OpenAI](https://openai.com/) models, as well as the OpenAI python library to invoke them. If you want to run these examples you should get an [OpenAI Api key](https://platform.openai.com/api-keys) and set it as an environment variable (either locally or globally) on your computer. There are numerous options here, and nothing that would stop you from using other models (Claude, Gemini, or other open-weight models). In general, the logic in this book is mostly provider-agnostic with the caveat that you may have to do a little additional work to accomodate whatever platform you are using.
 
 ## Using the Book
 
-This book is designed with both beginners and experienced python users. For use in the book, many functions are pre-defined for your use to simplify getting started. The goal of this book is *practical* document analysis, and not necessarily in-depth code examples. As you will see, much of the actual value is in the workflow and logic, and less so in the code itself. That's not to say that the code isn't important, however given that LLMs are very apt in writing for users, I feel that my value here is explaining problems I have worked out in my own job.
+This book is designed with both beginners and experienced python users in mind. For use in the book, many functions are pre-defined for your use to simplify getting started. The goal of this book is *practical* document analysis, and not necessarily in-depth code examples or code archetecture. As you will see, much of the actual value is in the workflow and logic, and less so in the code itself. That's not to say that the code isn't important, however given that LLMs are very apt in writing for users, I feel that my value here is explaining problems I have worked out in my own work.
 
 For users interested in going deeper into the functions, each chapter will contain optional "going deeper" sections that go into more detail on the how and why of the actual python code.
 

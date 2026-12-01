@@ -56,3 +56,4 @@ def extract_from_doc(
     if response.output_parsed is None:
         raise ValueError("No structured data returned")
     return response.output_parsed
+

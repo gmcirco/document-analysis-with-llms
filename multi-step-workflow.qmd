@@ -4,10 +4,126 @@ In the first two chapters we covered some of the basic elements of document proc
 
 In this chapter we'll expand on this by combining the first two chapters into what I am calling "multi-step" workflows. You may more often hear these referred to as "agentic" workflows, but the ideas are the same. Essentially we split a long list of tasks into sub-tasks, then assign them to different AI-handled jobs. To illustrate, let's look at a more complicated invoice example:
 
-As opposed to our first example, this packet contains 26 pages which include: 1. A heading document outlining a scope of work. 2. Three pages of legal-ish looking documents. 3. Eight pages of tariff schedules and part cost references. 4. Thirteen pages of historical filed invoices.
+As opposed to our first example, this packet contains 26 pages which include: 
+1. A heading document outlining a scope of work. 
+2. Three pages of legal-ish looking documents. 
+3. Eight pages of tariff schedules and part cost references. 
+4. Thirteen pages of historical filed invoices.
 
 Suppose our goal is to process, in bulk, many packets that may or may not contain invoices. We want to extract some information about those invoices and store the information separately. How might we go about this?
 
 ## Sketching a flow
 
 One way to help simplify this is create a small flow diagram. Now, for a problem of this scale, it is a bit overkill, but the exercise should help illustrate how we can break down these multi-stage problems into definable tasks.
+
+## Segmentation and Extraction
+
+Now we're ready to start. We can quickly break down our two step process into the segmentation step (where we will retrieve the page numbers for the invoices) and the extraction step (where we do the actual retrevial of information). Below, we define some of the same imports as before, with the exception of `get_pages` and `split_document` which will handle post-processing the LLM result from the segmentation step.
+
+```{python}
+from datetime import date
+from enum import Enum
+
+from pydantic import BaseModel, Field
+
+from src.base import pdf_to_png, extract_from_doc
+from src.utils import pretty, get_pages, split_document
+
+# define several different schemas
+# one for the document segmentor, one for the invoice, and one for a list of invoices
+
+# for classification and segmentation
+class PageCategory(str, Enum):
+    PRINTED_EMAIL = "Printed Email"
+    SCANNED_INTAKE = "Scanned Intake Sheet"
+    LOAN_DOCUMENT = "Loan Document"
+    INVOICE = "Invoice"
+    OTHER = "Other Document Type"
+
+
+class PageType(BaseModel):
+    page_type: PageCategory = Field(description="One of the allowed page types")
+    reasoning: str = Field(description="Reasoning for the page type classification in 10 words or less")
+    pages: list[int] = Field(description="Page number(s) assigned to this page type, indexed from 1")
+
+
+class DocumentSegmentor(BaseModel):
+    segments: list[PageType] = Field(description="List of page type segments in the document")
+
+# for extracting a single invoice
+class Invoice(BaseModel):
+    company_name: str
+    invoice_number: str
+    invoice_date: date
+    invoice_due_date: date
+    total_amount: float
+
+# list of invoices across all available pages in the invoice segment
+class InvoiceList(BaseModel):
+    invoices: list[Invoice]
+```
+
+You'll likely notice that most of this looks very familiar. That's not an accident. The workflows we are using in these examples are actual quite flexible and don't require a lot of custom new code. For instance the only truly new element here is the `InvoiceList` object, which just wraps single `Invoice` objects into a `list[Invoice]`. This allows us to return a list of all the invoices from all the available invoice pages across the segment.
+
+### Segmentation
+
+For the segmentation task we follow the same flow in chapter 3. We convert the pdf to a png bytes object, then pass that into `extract_from_doc` with our segmentation schema. Below, we see that the result is a a list of pages that contain a lot of `OTHER` type labels. These are the first 12 pages that don't contain an invoice. Since the `DocumentSegmentor` schema doesn't have a defined type for any of them, they fall into the other category. Importantly, we do see that the model captures the remaining 14 pages containg explicit 
+
+```{python}
+page_images = pdf_to_png("documents/invoices/invoice_2.pdf")
+document_segmentor = extract_from_doc(page_images, DocumentSegmentor)
+pretty(document_segmentor)
+```
+
+To expand on from the previous chapter, we then need to get only the relevant pages from the full document. Here I use two simple helper functions `get_pages` and `split_document`. You can read the snippet below, but essentially these are just workflow helpers to separate out tasks in a clean way. 
+
+::: {.callout-note collapse="true" appearance="minimal"}
+## Going deeper: Segmentation helper functions
+
+Building out helper functions is typically a good idea. I see a lot of code where people attempt to cram everything inside of a single function call. From python foundations, this makes building tests difficult and creates large blocks of code that are hard to review. As an example here, I created two very general functions to accomplish specific tasks:
+
+1. Extract the page numbers associated with a specific page type
+2. Break a png bytes object list into only the requested pages
+
+`get_pages` takes a dict of `segments` and a `page_type` string. It then loops through the segments dict and returns only the page numbers for the segments matching the page type. Recall, the pydantic schema we define has a str label, so we can just pass that like `PageCategory.INVOICE` as the argument for `page_type`.
+
+``` python
+def get_pages(segments: dict, page_type: str) -> list[int]:
+    """Return page numbers belonging to a category, in segment order."""
+    return [
+        page
+        for segment in segments["segments"]
+        if segment["page_type"] == page_type
+        for page in segment["pages"]
+    ]
+```
+
+The second step uses a fully generic splitter function `split_document` that just minimally accepts a list of bytes objects and a list of page numbers. From the `get_pages` function we just pass the result here to split out only the pages of the document that contain invoices.
+
+``` python
+def split_document(page_images: list[bytes], page_numbers: list[int]) -> list[bytes]:
+    """Return selected PNG pages (1-indexed)."""
+    return [page_images[n - 1] for n in page_numbers]
+```
+
+:::
+
+And now we see that the two functions below give us an `invoice_pages` object, which is the original png bytes object reduced down to only the pages with invoice labels.
+
+```{python}
+invoice_page_numbers = get_pages(document_segmentor.model_dump(), PageCategory.INVOICE)
+invoice_pages = split_document(page_images, invoice_page_numbers)
+```
+
+### Extraction
+
+All that's left to do now is use `extract_from_doc` with an `InvoiceList` pydantic schema. I also add a prompt here to control how dates are returned:
+
+```{python}
+invoice = extract_from_doc(
+    invoice_pages,
+    InvoiceList,
+    role_prompt="Interpret two-digit years in context (for example, 3/27/18 is 2018-03-27). Return dates as YYYY-MM-DD.",
+)
+pretty(invoice)
+```

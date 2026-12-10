@@ -2,23 +2,98 @@
 
 In the first two chapters we covered some of the basic elements of document processing: data extraction, document classification, and document segmentation. At a core level, document processing relies on identifying what kind of document is being processed, then applying the correct tasks to it.
 
-In this chapter we'll expand on this by combining the first two chapters into what I am calling "multi-step" workflows. You may more often hear these referred to as "agentic" workflows, but the ideas are the same. Essentially we split a long list of tasks into sub-tasks, then assign them to different AI-handled jobs. To illustrate, let's look at a more complicated invoice example:
+In this chapter we'll expand on this by combining the first two chapters into what I am calling a "multi-step" workflow. You may more often hear these referred to as "agentic" workflows, but the ideas are the same. Essentially we split a long list of tasks into sub-tasks, then assign them to different AI-handled jobs. To illustrate, let's look at a more complicated invoice example:
 
-As opposed to our first example, this packet contains 26 pages which include: 
-1. A heading document outlining a scope of work. 
-2. Three pages of legal-ish looking documents. 
-3. Eight pages of tariff schedules and part cost references. 
-4. Thirteen pages of historical filed invoices.
+As opposed to our first example, this packet contains 26 pages which include:
+
+1.  A heading document outlining a scope of work.
+2.  Three pages of legal-ish looking documents.
+3.  Eight pages of tariff schedules and part cost references.
+4.  Fourteen pages of historical filed invoices.
+
+::: {layout-ncol="3"}
+![Page 1](images/ch3/page_01.png){.lightbox group="invoice-packet"}
+
+![Page 3](images/ch3/page_03.png){.lightbox group="invoice-packet"}
+
+![Page 15](images/ch3/page_15.png){.lightbox group="invoice-packet"}
+:::
+
+[Full 26-page packet](https://github.com/gmcirco/document-analysis-with-llms/blob/main/documents/invoices/invoice_2.pdf)
 
 Suppose our goal is to process, in bulk, many packets that may or may not contain invoices. We want to extract some information about those invoices and store the information separately. How might we go about this?
 
 ## Sketching a flow
 
-One way to help simplify this is create a small flow diagram. Now, for a problem of this scale, it is a bit overkill, but the exercise should help illustrate how we can break down these multi-stage problems into definable tasks.
+One way to help simplify this is create a small flow diagram. Now, for a problem of this scale, it is a bit overkill, but the exercise should help illustrate how we can break down these multi-stage problems into definable tasks. For example, see a hypothetical process below where a single document results in multiple downstream tasks:
+
+```{mermaid}
+
+flowchart LR
+    classDef doc fill:#f2f3f5,stroke:#666666,stroke-width:2px,color:#222222
+    classDef classify fill:#e8f4f8,stroke:#4477AA,stroke-width:2px,color:#1e3a5f
+    classDef routeA fill:#fdf8e4,stroke:#CCBB44,stroke-width:2px,color:#4a4208
+    classDef routeB fill:#f7edf3,stroke:#AA3377,stroke-width:2px,color:#471432
+    classDef routeC fill:#eaf4ec,stroke:#228833,stroke-width:2px,color:#123d19
+    classDef extract fill:#ebf7fc,stroke:#66CCEE,stroke-width:2px,color:#144659
+    classDef alert fill:#fdecee,stroke:#EE6677,stroke-width:2px,stroke-dasharray:4 3,color:#5c1720
+
+    Doc["[Pages 1-12 · Multi-Page PDF]<br/>Mixed Document Packet"]
+    Split{{"Classifier & Splitter<br/>Boundaries & Doc Types"}}
+
+    Doc ==> Split
+
+    subgraph Segments ["Classify & Segment"]
+        direction TB
+        P1(["Part 1 · pp. 1-4<br/>Invoice"])
+        P2(["Part 2 · pp. 5-6<br/>ID / License"])
+        P3(["Part 3 · pp. 7-12<br/>Contract Addendum"])
+    end
+
+    Split --> P1
+    Split --> P2
+    Split --> P3
+
+    subgraph Extractors ["Document Extraction"]
+        direction TB
+        E1["Invoice Schema<br/>Line Items, Tax, Vendor"]
+        E2["ID Schema<br/>Name, ID #, Expiry"]
+        E3["Legal Schema<br/>Clauses, Dates, Signers"]
+    end
+
+    P1 --> E1
+    P2 --> E2
+    P3 --> E3
+
+    E1 --> D1[("AP / ERP<br/>Ledger")]
+    E2 --> D2{"KYC Check<br/>Passed?"}
+    E3 --> D3[("Clause<br/>Repository")]
+    E3 -. Low Confidence .-> D4[/"Human Review<br/>Queue"\]
+
+    class Doc doc
+    class Split classify
+    class P1,D1 routeA
+    class P2 routeB
+    class P3,D3 routeC
+    class E1,E2,E3 extract
+    class D2 classify
+    class D4 alert
+
+    style Segments fill:#ffffff,stroke:#555555,stroke-width:2px,stroke-dasharray:4 4,color:#333333
+    style Extractors fill:#ffffff,stroke:#555555,stroke-width:2px,stroke-dasharray:4 4,color:#333333
+
+    linkStyle default stroke:#444444,stroke-width:2px
+
+
+```
+
+This is a bit of a contrived example, but should illustrate the high-level logic. In the segmentation step we break the document into smaller workable pieces, which we then route to individual extraction tasks. These can then flow into their desired end stage. In the example in this chapter we will essentially just do a very simple workflow like this:
+
+*classify pages → select invoices → extract fields → validate values*
 
 ## Segmentation and Extraction
 
-Now we're ready to start. We can quickly break down our two step process into the segmentation step (where we will retrieve the page numbers for the invoices) and the extraction step (where we do the actual retrevial of information). Below, we define some of the same imports as before, with the exception of `get_pages` and `split_document` which will handle post-processing the LLM result from the segmentation step.
+Now we're ready to start. We can quickly break down our two step process into the segmentation step (where we will retrieve the page numbers for the invoices) and the extraction step (where we do the actual retrieval of information). Below, we define some of the same imports as before, with the exception of `get_pages` and `split_document` which will handle post-processing the LLM result from the segmentation step.
 
 ```{python}
 from datetime import date
@@ -63,11 +138,13 @@ class InvoiceList(BaseModel):
     invoices: list[Invoice]
 ```
 
-You'll likely notice that most of this looks very familiar. That's not an accident. The workflows we are using in these examples are actual quite flexible and don't require a lot of custom new code. For instance the only truly new element here is the `InvoiceList` object, which just wraps single `Invoice` objects into a `list[Invoice]`. This allows us to return a list of all the invoices from all the available invoice pages across the segment.
+You'll likely notice that most of this looks very familiar. That's not an accident. The workflows we are using in these examples are actually quite flexible and don't require a lot of custom new code. For instance the only truly new element here is the `InvoiceList` object, which just wraps single `Invoice` objects into a `list[Invoice]`. This allows us to return a list of all the invoices from all the available invoice pages across the segment.
 
 ### Segmentation
 
-For the segmentation task we follow the same flow in chapter 3. We convert the pdf to a png bytes object, then pass that into `extract_from_doc` with our segmentation schema. Below, we see that the result is a a list of pages that contain a lot of `OTHER` type labels. These are the first 12 pages that don't contain an invoice. Since the `DocumentSegmentor` schema doesn't have a defined type for any of them, they fall into the other category. Importantly, we do see that the model captures the remaining 14 pages containg explicit 
+For the segmentation task we follow the same flow in chapter 3. We convert the PDF to a PNG bytes object, then pass that into `extract_from_doc` with our segmentation schema. Below, we see that the result is a list of pages that contain a lot of `OTHER` type labels. These are the first 12 pages that don't contain an invoice. Since the `DocumentSegmentor` schema doesn't have a defined type for any of them, they fall into the other category. 
+
+Importantly, we do see that the model captures the remaining 14 pages containing explicit information regarding invoices. As a sanity check, it is always good to double-check the results. We can see that the selected pages are all invoices of some sort - although they vary in type. Some look more standard, but one looks more like a receipt with the word "INVOICE" on it. It's good to know that our general rules seem to be working well here, but if there are failures, this is the time to fine-tune the prompts to get the expected results.
 
 ```{python}
 page_images = pdf_to_png("documents/invoices/invoice_2.pdf")
@@ -75,17 +152,17 @@ document_segmentor = extract_from_doc(page_images, DocumentSegmentor)
 pretty(document_segmentor)
 ```
 
-To expand on from the previous chapter, we then need to get only the relevant pages from the full document. Here I use two simple helper functions `get_pages` and `split_document`. You can read the snippet below, but essentially these are just workflow helpers to separate out tasks in a clean way. 
+To expand on from the previous chapter, we then need to get only the relevant pages from the full document. Here I use two simple helper functions `get_pages` and `split_document`. You can read the snippet below, but essentially these are just workflow helpers to separate out tasks in a clean way.
 
 ::: {.callout-note collapse="true" appearance="minimal"}
 ## Going deeper: Segmentation helper functions
 
 Building out helper functions is typically a good idea. I see a lot of code where people attempt to cram everything inside of a single function call. From python foundations, this makes building tests difficult and creates large blocks of code that are hard to review. As an example here, I created two very general functions to accomplish specific tasks:
 
-1. Extract the page numbers associated with a specific page type
-2. Break a png bytes object list into only the requested pages
+1.  Extract the page numbers associated with a specific page type
+2.  Break a PNG bytes object list into only the requested pages
 
-`get_pages` takes a dict of `segments` and a `page_type` string. It then loops through the segments dict and returns only the page numbers for the segments matching the page type. Recall, the pydantic schema we define has a str label, so we can just pass that like `PageCategory.INVOICE` as the argument for `page_type`.
+`get_pages` takes a dict of `segments` and a `page_type` string. It then loops through the segments dict and returns only the page numbers for the segments matching the page type. Recall, the Pydantic schema we define has a `str` label, so we can just pass that like `PageCategory.INVOICE` as the argument for `page_type`.
 
 ``` python
 def get_pages(segments: dict, page_type: str) -> list[int]:
@@ -105,7 +182,6 @@ def split_document(page_images: list[bytes], page_numbers: list[int]) -> list[by
     """Return selected PNG pages (1-indexed)."""
     return [page_images[n - 1] for n in page_numbers]
 ```
-
 :::
 
 And now we see that the two functions below give us an `invoice_pages` object, which is the original png bytes object reduced down to only the pages with invoice labels.
@@ -117,13 +193,69 @@ invoice_pages = split_document(page_images, invoice_page_numbers)
 
 ### Extraction
 
-All that's left to do now is use `extract_from_doc` with an `InvoiceList` pydantic schema. I also add a prompt here to control how dates are returned:
+All that's left to do now is use `extract_from_doc` with an `InvoiceList` Pydantic schema. I also add a prompt here to control how dates are returned. Below, we see that we're able to correctly extract all of the invoices from each of the pages. They're returned as we specified: an `InvoiceList` containing `Invoice` objects
 
 ```{python}
 invoice = extract_from_doc(
     invoice_pages,
     InvoiceList,
-    role_prompt="Interpret two-digit years in context (for example, 3/27/18 is 2018-03-27). Return dates as YYYY-MM-DD.",
+    role_prompt="Return all dates in the format YYYY-MM-DD.",
 )
 pretty(invoice)
 ```
+
+## Setting Guardrails
+
+Now, while the results look good, there is a sneaky issue here that is worth pointing out. In our extraction schema, we ask for an `invoice_date`, and an `invoice_due_date`. This begs the question, however: what happens if one of them is *missing*? Let's look at the extraction for page 17:
+
+```{python}
+invoice.invoices[4].model_dump()
+```
+
+If we compare that to the invoice we see something interesting. There is no listed "due date" on the invoice itself. In this case the extraction contains a due date that does not appear anywhere on the document: `2016-06-23`. Where does this come from?
+
+![](images/ch3/page_17_snippet.png)
+
+This is a classic LLM error. On the invoice we see "Terms: NET 30 DAYS" above the ship date and order date. Absent any information, the LLM inferred that the due date would be 30 days past the date of the invoice and effectively "invented" the due date of `2016-06-23`. Now, it is up in the air whether this due date is actually correct or not. The bigger question is, are we actually comfortable having the LLM make that decision? In my opinion, I prefer my extraction tasks to be as explicit as possible. It can be very dangerous to allow an LLM to make decisions like this "silently". In addition, it makes tracing back errors more difficult as well. In this case, unless we're very confident what the due date is, we should probably allow the LLM to return a `None` value instead. This requires a small modification to the schema and prompt.
+
+Below, we'll annotate the Invoice to allow for `None` values if an element is not present, along with minimal descriptions for each of the fields. As a backup, we can also add a role-level instruction that the LLM should not infer dates where they are not explicitly present.
+
+```{python}
+# update existing invoice model to allow None values for invoice dates
+class Invoice(BaseModel):
+    company_name: str = Field(description="Name of company to remit payment to")
+    invoice_number: str = Field(description="The invoice number")
+    invoice_date: date | None = Field(
+        default=None, description="Invoice issue date (YYYY-MM-DD), or None if absent"
+    )
+    invoice_due_date: date | None = Field(
+        default=None, description="Invoice due date (YYYY-MM-DD), or None if absent"
+    )
+    total_amount: float = Field(description="Total amount due")
+
+# pass just the single invoice
+single_invoice = extract_from_doc(
+    [invoice_pages[4]],
+    Invoice,
+    role_prompt="Return None for dates not explicitly shown."
+)
+pretty(single_invoice)
+```
+
+Now we see that instead of the inferred date, we have a `None` value. This is more predictable behavior that can be properly handled downstream. On the flip side, if we truly did want the AI to infer the date, this should be an additional process that we build, test, and validate.
+
+## Summing it all up
+
+In this chapter we expanded document processing to include segmentation prior to extraction. Some of the important pieces are:
+
+- Realistic documents often contain large amounts of irrelevent information, or have mixed pages that require different extraction rules.
+- When processing packets of mixed values, break the process up into multiple sub-steps: segment the document first, then route the pieces to specialized extraction tasks.
+- Carefully validate the output. Failing to add explicit instructions or offering valid "fall back" categories can cause the LLM to work in unpredicible ways.
+
+## Extra practice
+
+- Add a `TARIFF` category to `PageCategory`. Rerun segmentation and compare how the tarrif-like page is routed.
+
+- Built a separate extraction task for `TARIFF` pages where you extract at least three different fields.
+
+- Add optional `purchase_order_number` and `payment_terms` fields to Invoice. Examine the invoices that have extracted values to those that do not.

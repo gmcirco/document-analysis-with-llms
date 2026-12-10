@@ -1,64 +1,6 @@
 # Classification & Segmentation
 
-In the first chapter we covered basic data extraction, which is the foundational piece of document analysis. In this chapter we'll generalize the extraction logic to classification. When we say 'classification' we're referring to applying a label to a single page of a document, or to the whole packet. Classification can be useful because it can be used to help segment a single document into discrete pieces. These pieces can then be routed to separate downstream tasks. For example, see a hypothetical process below where a single document results in multiple tasks: 
-
-```{mermaid}
-flowchart LR
-    classDef doc fill:#f2f3f5,stroke:#BBBBBB,stroke-width:2px,color:#222222
-    classDef classify fill:#e8f4f8,stroke:#4477AA,stroke-width:2px,color:#1e3a5f
-    classDef routeA fill:#fdf8e4,stroke:#CCBB44,stroke-width:2px,color:#4a4208
-    classDef routeB fill:#f7edf3,stroke:#AA3377,stroke-width:2px,color:#471432
-    classDef routeC fill:#eaf4ec,stroke:#228833,stroke-width:2px,color:#123d19
-    classDef extract fill:#ebf7fc,stroke:#66CCEE,stroke-width:2px,color:#144659
-    classDef alert fill:#fdecee,stroke:#EE6677,stroke-width:2px,stroke-dasharray:4 3,color:#5c1720
-
-    Doc["[Pages 1-12 · Multi-Page PDF]<br/>Mixed Document Packet"]
-    Split{{"Classifier & Splitter<br/>Boundaries & Doc Types"}}
-
-    Doc ==> Split
-
-    subgraph Segments ["Classify & Segment"]
-        direction TB
-        P1(["Part 1 · pp. 1-4<br/>Invoice"])
-        P2(["Part 2 · pp. 5-6<br/>ID / License"])
-        P3(["Part 3 · pp. 7-12<br/>Contract Addendum"])
-    end
-
-    Split --> P1
-    Split --> P2
-    Split --> P3
-
-    subgraph Extractors ["Document Extraction"]
-        direction TB
-        E1["Invoice Schema<br/>Line Items, Tax, Vendor"]
-        E2["ID Schema<br/>Name, ID #, Expiry"]
-        E3["Legal Schema<br/>Clauses, Dates, Signers"]
-    end
-
-    P1 --> E1
-    P2 --> E2
-    P3 --> E3
-
-    E1 --> D1[("AP / ERP<br/>Ledger")]
-    E2 --> D2{"KYC Check<br/>Passed?"}
-    E3 --> D3[("Clause<br/>Repository")]
-    E3 -. Low Confidence .-> D4[/"Human Review<br/>Queue"\]
-
-    class Doc doc
-    class Split classify
-    class P1,D1 routeA
-    class P2 routeB
-    class P3,D3 routeC
-    class E1,E2,E3 extract
-    class D2 classify
-    class D4 alert
-
-    style Segments fill:#ffffff,stroke:#BBBBBB,stroke-width:1.5px,stroke-dasharray:4 4,color:#444444
-    style Extractors fill:#ffffff,stroke:#BBBBBB,stroke-width:1.5px,stroke-dasharray:4 4,color:#444444
-
-```
-
-While we'll eventually get to multi-step workflows, for this chapter we'll focus narrowly on the classification and segmentation steps.
+In the first chapter we covered basic data extraction, which is the foundational piece of document analysis. In this chapter we'll generalize the extraction logic to classification. When we say 'classification' we're referring to applying a label to a single page of a document, or to the whole packet. Classification can be useful because it can be used to help segment a single document into discrete pieces. These pieces can then be routed to separate downstream tasks. While we'll eventually get to multi-step workflows, for this chapter we'll focus narrowly on the classification and segmentation steps.
 
 ## Classifying a Single Page
 
@@ -128,7 +70,19 @@ page_classifier.page_type.value
 
 The example above is useful, but a little too simplistic. While there are circumstances where the input might always be a single document, most real-world scenarios often have documents submitted as a mixed packet of documents in a single attachment. As an example, you mind find yourself processing documents that derive from email and contain multiple attachments along with the original email message. In many cases perhaps only one page of the attachment may actually be needed for your process. Expanding the single page above, here's a multi-page example with a variety of documents:
 
-![A more realistic document example, consisting of an attachment with mixed types, including an email, a scanned cover sheet, and several pages of loan information.](images/loan_grid.png)
+::: {layout-ncol=3}
+
+![Page 1](images/ch2/page_01.png){.lightbox group="loan-packet"}
+
+![Page 2](images/ch2/page_02.png){.lightbox group="loan-packet"}
+
+![Page 3](images/ch2/page_03.png){.lightbox group="loan-packet"}
+
+![Page 4](images/ch2/page_04.png){.lightbox group="loan-packet"}
+
+![Page 5](images/ch2/page_05.png){.lightbox group="loan-packet"}
+
+:::
 
 ### Segmentation Logic
 

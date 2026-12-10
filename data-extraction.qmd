@@ -38,7 +38,7 @@ class Invoice(BaseModel):
 
 This simply takes our mental model of the expected output and formalizes it as an object the LLM can use to guide its extraction. In addition, we are able to take advantage of explicit type checking, to make sure that the types of values the LLM extracts are consistent with our expectations. You'll notice we map invoice number to a string rather than an int. We could just as easily do `invoice_number: int`, but the choice depends on your downstream process. Again, this is a time to emphasize that defining your schema is a crucial decision making process dictated by *how* you want to use the extracted data.
 
-An important note: while Pydantic schemas ensure the values extracted are of the correct type, they do **not** ensure the values are strictly correct! If the LLM extracts a wrong value, or hallucinates something, Pydantic won't catch it. Validating the output of our model will be an important part of building a mature workflow.
+An important note: while Pydantic schemas ensure the values extracted are of the correct type, they do **not** ensure the values are strictly correct! If the LLM extracts a wrong value, or hallucinates something, Pydantic won't catch it. All it does is ensure that the extracted value is of the correct *type* (e.g. `int`, `str`). Ensuring the strict correctness of the extraction task is equally important, and will be something discussed in a later chapter on quality assurance (QA). 
 
 ## Invoking the LLM
 
